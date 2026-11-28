@@ -87,6 +87,28 @@ Upload files for Wolfpaw to work with; pick up deliverables it produces. Same wo
 
 OAuth connectors that the agent can read/write through, gated by per-user consent: **Dropbox** (app-folder scoped), **Notion** (workspace pages), **Microsoft / Outlook Calendar**. Each lives in [`src/wolfpaw/integrations/`](src/wolfpaw/integrations/) and registers its own tools so they appear automatically in the Planner's catalog when the user has connected the provider.
 
+New integrations use a small framework ([`integrations/base.py`](src/wolfpaw/integrations/base.py)): one class per service, standard `/integrations` routes, a card on the Profile page, and tools that appear only for users who have connected it. See the [integrations README](src/wolfpaw/integrations/README.md) to write your own.
+
+#### Dmitri's Fabulous Document Organizer
+
+Lets the agent search and read your documents (receipts, bills, recipes, contracts…) and build reports from them, through the Document Organizer's public `/v1` API. It adds five tools: `df_search`, `df_get_document`, `df_document_link`, `df_list_lists` and `df_report`. Your search request is sent to the Document Organizer word for word; its own agent does the interpreting.
+
+1. **Get an API key.** Keys are issued by Dmitri's Fabulous and aren't self-service yet. Production keys start with `df_live_`, dev keys with `df_test_`. A key needs the scopes `documents:read`, `documents:content`, `search` and `reports`.
+2. **Point Wolfpaw at the API.** In `.env`, set the URL matching your key:
+   ```bash
+   WOLFPAW_DF_BASE_URL=https://api.dmitrisfabulous.com        # df_live_ keys
+   # WOLFPAW_DF_BASE_URL=https://dev.api.dmitrisfabulous.com  # df_test_ keys
+   ```
+   The integration is off while this is blank.
+3. **Restart** so the new setting and migrations are picked up:
+   ```bash
+   docker compose up -d --build && docker compose restart web
+   ```
+4. **Connect.** In the web app, open **Profile → Document Organizer** and paste the key. Wolfpaw checks it with the API and stores it for your user only. The key isn't kept in `.env` and is redacted from logs. Each Wolfpaw install has its own database, so connect separately on every install. Disconnect from the same card.
+5. **Try it:** "find my receipts from October", then "open the second one".
+
+If the agent says the key was rejected, it was revoked or expired: paste a new one on the Profile page.
+
 ### Tasks
 
 Anything beyond a single chat turn becomes a **Task** — a persistent unit of work that can run for hours or days, pause when blocked, and ping you on your preferred channel when it needs input or has results ready. You see status, spend, and artifacts in the web app; cancel at any time. With `WOLFPAW_WORKERS_ENABLED=true`, tasks run on the arq worker so they survive process restarts.
@@ -210,7 +232,7 @@ flowchart TD
     Toolbox -.->|"file bytes"| Storage["<b>storage/</b>"]:::pkg
     Toolbox -.->|"code exec"| Sandbox["<b>sandbox/</b>"]:::pkg
     Toolbox -.->|"workspace file rows"| Workspace["<b>workspace/</b>"]:::pkg
-    Toolbox -.->|"OAuth-gated"| Integrations["<b>integrations/</b><br/>Dropbox · Notion · MS"]:::pkg
+    Toolbox -.->|"user-connected"| Integrations["<b>integrations/</b><br/>Document Organizer · Dropbox · Notion · MS"]:::pkg
 
     Inline --> Final([Final answer])
     Final --> User
@@ -296,6 +318,8 @@ wolfpaw/
     020_pending_question_expiry.sql  # expiry on pending questions
     021_model_call_logs.sql          # per-attempt model-call trace log,
                                      #   monthly partitions
+    022_voice_channel.sql            # voice channel
+    023_integration_links.sql        # per-user credentials for framework integrations
   src/wolfpaw/
     api.py                           # FastAPI app — mounts every router below
     config.py                        # env, model IDs, feature flags, backend selection
@@ -308,8 +332,9 @@ wolfpaw/
     channels/                        # Channel ABC, web SSE, Telegram, Slack,
                                      #   slash dispatcher  [README]
     embeddings/                      # EmbeddingClient ABC, Voyage + Stub providers  [README]
-    integrations/                    # Dropbox, Notion, Microsoft Calendar
-                                     #   (OAuth state + per-provider clients + tools)  [README]
+    integrations/                    # framework (base.py), Document Organizer,
+                                     #   Dropbox, Notion, Microsoft Calendar
+                                     #   (per-provider clients + tools)  [README]
     memory/                          # asyncpg pool, conversational + tiered summaries,
                                      #   procedural, skills, task_events, channel_links,
                                      #   slack_workspaces  [README]
