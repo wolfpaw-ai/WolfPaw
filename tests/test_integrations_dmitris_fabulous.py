@@ -210,6 +210,7 @@ async def test_search_sends_the_users_exact_message(fake):
     out = await df_tools.DfSearchTool().run(ctx, query="Lowes receipts")
     assert fake.calls[0][1] == "find my receipts from lowes"
     assert out["query_sent"] == "find my receipts from lowes"
+    assert df_tools.DfSearchTool().trace_note(out) == "sent='find my receipts from lowes'"
 
 
 async def test_search_uses_model_query_for_follow_ups(fake):

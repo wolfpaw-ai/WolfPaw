@@ -474,7 +474,8 @@ async def test_refs_are_saved_with_the_reply_and_offered_next_turn(agent_env):
         ctx=ctx, thread_id=thread_id, content="find shrimp",
         emit=lambda event, data: events.append(data),
     )
-    assert "searched" in events
+    # Traced after the run with what the tool did, not the model's input.
+    assert events == ["calculator(searched)"]
     saved = agent_env.threads[thread_id][-1]
     assert saved["metadata"]["refs"] == [{"id": "doc-1", "label": "Shrimp Scampi"}]
 

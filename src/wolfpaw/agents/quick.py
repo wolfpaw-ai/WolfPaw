@@ -29,7 +29,7 @@ from wolfpaw.memory.db import acquire
 from wolfpaw.metering.model_client import ModelClient, get_model_client
 from wolfpaw.metering.prompt_versions import bump_prompt_version
 from wolfpaw.persona.builder import build_for_agent
-from wolfpaw.toolbox.registry import Registry, ToolContext, ToolError, get_registry
+from wolfpaw.toolbox.registry import Registry, Tool, ToolContext, ToolError, get_registry
 from wolfpaw.tracing import get_logger
 
 log = get_logger()
@@ -374,10 +374,6 @@ class QuickAgent:
                 name = getattr(block, "name", None)
                 tool_input = getattr(block, "input", None) or {}
                 use_id = getattr(block, "id", None)
-                if emit is not None:
-                    await _maybe_await(
-                        emit("tool", f"{name}({_summarize_input(tool_input)})")
-                    )
                 tool_results.append(
                     await self._run_tool(
                         ctx, name, tool_input, use_id, extra_names=extra_names,
@@ -423,19 +419,30 @@ class QuickAgent:
                 "content": f"Tool {name!r} not found in the registry.",
                 "is_error": True,
             }
+        # Tools that report what they actually did (trace_note) are traced
+        # after the run, so the line never shows inputs the tool ignored.
+        traced_after = type(tool).trace_note is not Tool.trace_note
+        if emit is not None and not traced_after:
+            await _maybe_await(
+                emit("tool", f"{name}({_summarize_input(tool_input)})")
+            )
         try:
             output = await tool.run(ctx, **tool_input)
             if refs is not None:
                 refs.extend(tool.context_refs(output))
-            note = tool.trace_note(output)
-            if note and emit is not None:
-                await _maybe_await(emit("tool", note))
+            note = tool.trace_note(output) if traced_after else None
+            if emit is not None and traced_after:
+                await _maybe_await(
+                    emit("tool", f"{name}({note or _summarize_input(tool_input)})")
+                )
             return {
                 "type": "tool_result",
                 "tool_use_id": use_id,
                 "content": json.dumps(output, default=str),
             }
         except ToolError as e:
+            if emit is not None and traced_after:
+                await _maybe_await(emit("tool", f"{name}(failed)"))
             return {
                 "type": "tool_result",
                 "tool_use_id": use_id,
@@ -443,6 +450,8 @@ class QuickAgent:
                 "is_error": True,
             }
         except Exception as e:  # noqa: BLE001
+            if emit is not None and traced_after:
+                await _maybe_await(emit("tool", f"{name}(failed)"))
             log.exception(
                 "agents.quick.tool_unexpected_failure", tool=name
             )

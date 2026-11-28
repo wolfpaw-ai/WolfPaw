@@ -32,8 +32,22 @@ function formatPct(rate: number): string {
   return `${(rate * 100).toFixed(1)}%`;
 }
 
+/** Payload columns can arrive JSON-encoded a second time (a string holding
+ * JSON). Decode those so they can be read and inspected. */
+function decode(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const s = value.trim();
+  if (!s.startsWith("[") && !s.startsWith("{") && !s.startsWith('"')) return value;
+  try {
+    return decode(JSON.parse(s));
+  } catch {
+    return value;
+  }
+}
+
 /** Pretty-print whatever JSON the payload columns hold. */
 function json(value: unknown): string {
+  value = decode(value);
   if (value === null || value === undefined) return "—";
   if (typeof value === "string") return value;
   try {
@@ -267,9 +281,51 @@ export function MonitorPage() {
   );
 }
 
+type Block = Record<string, unknown>;
+
+function blocks(value: unknown): Block[] {
+  const v = decode(value);
+  return Array.isArray(v) ? v.filter((b): b is Block => !!b && typeof b === "object") : [];
+}
+
+interface ToolUse {
+  id: string;
+  name: string;
+  input: unknown;
+}
+
+interface ToolResult {
+  content: unknown;
+  isError: boolean;
+}
+
+/** Tool calls the model asked for in this response. */
+function toolUses(c: MonitorCall): ToolUse[] {
+  return blocks(c.response_content)
+    .filter((b) => b.type === "tool_use")
+    .map((b) => ({ id: String(b.id), name: String(b.name), input: b.input }));
+}
+
+/** Every tool result sent back to the model anywhere in the trace, by the
+ * id of the call it answers. Results arrive in a later call's messages. */
+function toolResults(calls: MonitorCall[]): Map<string, ToolResult> {
+  const out = new Map<string, ToolResult>();
+  for (const c of calls) {
+    for (const m of blocks(c.request_messages)) {
+      for (const b of blocks(m.content)) {
+        if (b.type === "tool_result" && typeof b.tool_use_id === "string") {
+          out.set(b.tool_use_id, { content: b.content, isError: b.is_error === true });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /** The calls inside one trace, in order, each expandable to its payloads. */
 function TraceDetail({ calls }: { calls: MonitorCall[] }) {
   const [open, setOpen] = useState<string | null>(null);
+  const results = toolResults(calls);
   return (
     <ol className="trace-calls">
       {calls.map((c) => (
@@ -288,7 +344,23 @@ function TraceDetail({ calls }: { calls: MonitorCall[] }) {
             {c.status === "error" && (
               <> · <span className="error">{c.error_type}</span></>
             )}
+            {toolUses(c).length > 0 && (
+              <> · calls {toolUses(c).map((u) => u.name).join(", ")}</>
+            )}
           </button>
+          {toolUses(c).map((u) => {
+            const r = results.get(u.id);
+            return (
+              <div key={u.id} className="trace-tool">
+                <h4>Tool call: <code>{u.name}</code></h4>
+                <pre>{json(u.input)}</pre>
+                <h4 className={r?.isError ? "error" : undefined}>
+                  {r === undefined ? "No result recorded" : r.isError ? "Tool error" : "Tool result"}
+                </h4>
+                {r !== undefined && <pre>{json(r.content)}</pre>}
+              </div>
+            );
+          })}
           {c.status === "error" && c.error_message && (
             <p className="error monitor-message">{c.error_message}</p>
           )}
@@ -306,7 +378,7 @@ function TraceDetail({ calls }: { calls: MonitorCall[] }) {
               <h4>Params</h4>
               <pre>{json(c.request_params)}</pre>
               <h4>Response</h4>
-              <pre>{c.response_text || json(c.response_content)}</pre>
+              <pre>{json(c.response_content)}</pre>
               {c.stop_reason && <p>Stop reason: <code>{c.stop_reason}</code></p>}
             </div>
           )}

@@ -158,7 +158,8 @@ class DfSearchTool(Tool):
         return [_ref(d) for d in output.get("documents") or [] if d.get("id")]
 
     def trace_note(self, output: dict[str, Any]) -> str | None:
-        return f"Sent to Document Organizer: \"{output.get('query_sent')}\""
+        sent = str(output.get("query_sent") or "")
+        return f"sent={sent if len(sent) <= 80 else sent[:77] + '...'!r}"
 
     async def run(self, ctx: ToolContext, **inputs: Any) -> dict[str, Any]:
         query = inputs.get("query")
