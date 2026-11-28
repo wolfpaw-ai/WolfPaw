@@ -274,3 +274,12 @@ table.data tr[class*="row-"] { cursor: pointer; }
     --bg-code: #2b2c30;
   }
 }
+
+/* Tool calls inside a trace: input, then the result the model got back. */
+.trace-tool {
+  margin: 0.5rem 0 0.75rem 1rem;
+  padding-left: 0.75rem;
+  border-left: 0.125rem solid var(--border);
+}
+.trace-tool h4 { margin: 0.5rem 0 0.25rem; font-size: 0.875rem; }
+.trace-tool pre { max-height: 20rem; overflow: auto; }

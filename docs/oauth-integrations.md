@@ -29,7 +29,7 @@ Three tools: `dropbox_list_folder`, `dropbox_read_file`, `dropbox_write_file`. A
    - **Name**: Wolfpaw (or anything unique)
 3. In **Settings**, set the redirect URI:
    ```
-   https://ec2.wolfpaw.ai/integrations/dropbox/oauth/callback
+   https://your-domain.com/integrations/dropbox/oauth/callback
    ```
 4. In **Permissions**, enable: `files.content.read`, `files.content.write`. Click **Submit**.
 5. Copy the **App key** and **App secret** into `.env`:
@@ -48,7 +48,7 @@ Three tools: `notion_search`, `notion_read_page`, `notion_create_page`. Workspac
 2. Choose **Public** integration (lets multiple users authorize).
 3. Set the OAuth redirect URI:
    ```
-   https://ec2.wolfpaw.ai/integrations/notion/oauth/callback
+   https://your-domain.com/integrations/notion/oauth/callback
    ```
 4. Capabilities: enable **Read content**, **Update content**, **Insert content**. Default user-info access is fine.
 5. Copy the **OAuth client ID** and **OAuth client secret** into `.env`:
@@ -71,7 +71,7 @@ Two tools: `outlook_calendar_list_events`, `outlook_calendar_create_event`.
    - **Supported account types**: "Accounts in any organizational directory and personal Microsoft accounts" (for `common` tenant) — or pin to your tenant
    - **Redirect URI**: select **Web** + paste:
      ```
-     https://ec2.wolfpaw.ai/integrations/microsoft/oauth/callback
+     https://your-domain.com/integrations/microsoft/oauth/callback
      ```
 3. After creation, copy the **Application (client) ID** — this is your client_id.
 4. Go to **Certificates & secrets** → **New client secret**. Copy the **Value** (not the Secret ID).
@@ -93,7 +93,7 @@ Two tools: `outlook_calendar_list_events`, `outlook_calendar_create_event`.
 
 After restart, hit the install-URL endpoint as a logged-in user:
 
-    curl -b session.txt https://ec2.wolfpaw.ai/integrations/dropbox/install-url
+    curl -b session.txt https://your-domain.com/integrations/dropbox/install-url
 
 A successful response is `{"url": "https://www.dropbox.com/oauth2/authorize?..."}`. A 503 means `.env` is blank or didn't reload.
 
@@ -101,7 +101,7 @@ Open that URL in a browser, grant access, and you'll land back at a "Connected" 
 
 To disconnect:
 
-    curl -X DELETE -b session.txt https://ec2.wolfpaw.ai/integrations/dropbox
+    curl -X DELETE -b session.txt https://your-domain.com/integrations/dropbox
 
 ---
 
