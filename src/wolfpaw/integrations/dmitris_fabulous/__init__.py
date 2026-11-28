@@ -70,7 +70,8 @@ class DocumentOrganizerIntegration(Integration):
         return (
             "`df_*` tools search and read the user's own documents (receipts,"
             " bills, recipes, contracts, medical records…) and build reports."
-            " Prefer `df_search` for any question about their documents."
+            " Prefer `df_search` for any question about their documents. To open"
+            " a document already found, use `df_get_document` with its id."
         )
 
 

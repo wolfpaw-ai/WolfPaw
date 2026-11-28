@@ -18,17 +18,18 @@ ARG EXTRAS=""
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /build
 
-# Project metadata + source. Copy these separately from the heavy deps so
-# small source changes don't bust the dep-install layer cache.
+# Project metadata + source. A source change reruns the install step below;
+# the cache mount keeps pip's downloads between builds so they aren't fetched
+# again. The cache is not part of the image.
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 
-RUN pip install --upgrade pip \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --upgrade pip \
  && if [ -n "$EXTRAS" ]; then \
         pip install ".[${EXTRAS}]"; \
     else \

@@ -58,6 +58,10 @@ class ToolContext:
     # the client can surface the question and POST an answer back. None when
     # the turn has no live stream (e.g. a subagent with no channel).
     emit: EmitFn | None = None
+    # The user's own words for the current turn, for tools that pass a
+    # request through to another agent unchanged. None when there is no
+    # live user message (scheduled runs, plan steps).
+    user_message: str | None = None
 
 
 class Tool(ABC):
@@ -72,6 +76,16 @@ class Tool(ABC):
     @abstractmethod
     async def run(self, ctx: ToolContext, **inputs: Any) -> dict[str, Any]:
         """Execute the tool. Must return a JSON-serializable dict."""
+
+    def context_refs(self, output: dict[str, Any]) -> list[dict[str, str]]:
+        """Items in `output` the user may refer to on a later turn, as
+        ``{"id": ..., "label": ...}``. Tool results aren't kept between
+        turns, so these are saved with the assistant's reply."""
+        return []
+
+    def trace_note(self, output: dict[str, Any]) -> str | None:
+        """Optional line to show in the user-visible trace after a call."""
+        return None
 
     def to_anthropic_schema(self) -> dict[str, Any]:
         """Convert to the shape Anthropic's `messages.create(tools=...)` expects."""

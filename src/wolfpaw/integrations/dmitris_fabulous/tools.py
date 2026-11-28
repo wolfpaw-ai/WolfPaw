@@ -3,8 +3,10 @@
 Design rules (see specs-todo/wolfpaw-integration.md in the Dmitri's
 Fabulous workspace):
 
-  * **Pass-through.** ``df_search`` sends the user's words to the DO's own
-    agent. Wolfpaw does not translate requests into filters.
+  * **Pass-through.** ``df_search`` sends the user's exact message to the
+    DO's own agent. This is enforced in code: the model's ``query`` is used
+    only for follow-ups (which need earlier context to make sense) and when
+    there is no live user message. Wolfpaw never translates or rewords.
   * **Compact results.** Search returns short stubs, not whole documents;
     ``df_get_document`` drills into one. Keeps context and memory small.
   * **Untrusted content.** Document text is third-party data (OCR'd
@@ -83,6 +85,20 @@ def _stub(doc: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _ref(item: dict[str, Any]) -> dict[str, str]:
+    """A short, single-line handle for a document stub or full document."""
+    entity = item.get("entity")
+    if isinstance(entity, dict):
+        entity = entity.get("name")
+    total = item.get("total", (item.get("amounts") or {}).get("total"))
+    parts = (
+        item.get("name"), entity, item.get("date") or item.get("transaction_date"),
+        total, item.get("type"),
+    )
+    label = " | ".join(str(p) for p in parts if p not in (None, ""))
+    return {"id": str(item["id"]), "label": " ".join(label.split())[:120]}
+
+
 async def _resolve_list_id(client: DocumentOrganizerClient, list_name: str | None) -> str | None:
     if not list_name or not list_name.strip():
         return None
@@ -108,8 +124,8 @@ class DfSearchTool(Tool):
         "Search the user's documents (receipts, bills, recipes, contracts, medical"
         " records, letters…) with a natural-language request, e.g. 'Home Depot"
         " receipts from October' or 'how much did I spend on groceries last month'."
-        " Pass the user's own words; the Document Organizer's agent does the"
-        " filtering. Returns an answer plus up to 20 matching documents (id, name,"
+        " The user's current message is sent to the Document Organizer exactly"
+        " as written; its agent does the interpreting. Returns an answer plus up to 20 matching documents (id, name,"
         " type, date, total, short summary). Use df_get_document for details."
     )
     input_schema = {
@@ -117,7 +133,18 @@ class DfSearchTool(Tool):
         "properties": {
             "query": {
                 "type": "string",
-                "description": "The user's request, in their words (max 500 chars).",
+                "description": (
+                    "The user's request, copied word for word (max 500 chars)."
+                ),
+            },
+            "follow_up": {
+                "type": "boolean",
+                "description": (
+                    "Set true ONLY when the current message makes no sense on its"
+                    " own ('what about last year?', 'yes, search for those')."
+                    " Then `query` is sent instead: the user's words plus just"
+                    " the missing context. Otherwise leave it unset."
+                ),
             },
             "list_name": {
                 "type": "string",
@@ -127,20 +154,31 @@ class DfSearchTool(Tool):
         "required": ["query"],
     }
 
+    def context_refs(self, output: dict[str, Any]) -> list[dict[str, str]]:
+        return [_ref(d) for d in output.get("documents") or [] if d.get("id")]
+
+    def trace_note(self, output: dict[str, Any]) -> str | None:
+        return f"Sent to Document Organizer: \"{output.get('query_sent')}\""
+
     async def run(self, ctx: ToolContext, **inputs: Any) -> dict[str, Any]:
         query = inputs.get("query")
         if not isinstance(query, str) or not query.strip():
             raise ToolError("`query` must be a non-empty string")
+        verbatim = (ctx.user_message or "").strip()
+        if verbatim and inputs.get("follow_up") is not True:
+            query = verbatim
+        sent = query.strip()[:500]
         client = await _client(ctx)
         try:
             list_id = await _resolve_list_id(client, inputs.get("list_name"))
             result = await client.search(
-                query.strip()[:500], list_id=list_id, brief=(ctx.channel == "voice"),
+                sent, list_id=list_id, brief=(ctx.channel == "voice"),
             )
         except DocumentOrganizerError as e:
             raise _tool_error("search", e) from e
         docs = result.get("documents") or []
         return {
+            "query_sent": sent,
             "answer": result.get("answer"),
             "total_found": result.get("count", len(docs)),
             "documents": [_stub(d) for d in docs[:_MAX_STUBS]],
@@ -168,6 +206,9 @@ class DfGetDocumentTool(Tool):
         },
         "required": ["id"],
     }
+
+    def context_refs(self, output: dict[str, Any]) -> list[dict[str, str]]:
+        return [_ref(output)] if output.get("id") else []
 
     async def run(self, ctx: ToolContext, **inputs: Any) -> dict[str, Any]:
         doc_id = inputs.get("id")

@@ -205,6 +205,19 @@ async def test_search_returns_capped_compact_stubs_with_untrusted_note(fake):
     assert fake.calls[0] == ("search", "groceries", None, False)
 
 
+async def test_search_sends_the_users_exact_message(fake):
+    ctx = ToolContext(user_id=uuid4(), user_message="find my receipts from lowes ")
+    out = await df_tools.DfSearchTool().run(ctx, query="Lowes receipts")
+    assert fake.calls[0][1] == "find my receipts from lowes"
+    assert out["query_sent"] == "find my receipts from lowes"
+
+
+async def test_search_uses_model_query_for_follow_ups(fake):
+    ctx = ToolContext(user_id=uuid4(), user_message="what about last year?")
+    await df_tools.DfSearchTool().run(ctx, query="lowes receipts last year", follow_up=True)
+    assert fake.calls[0][1] == "lowes receipts last year"
+
+
 async def test_search_asks_for_brief_answers_on_voice_and_resolves_list_names(fake):
     await df_tools.DfSearchTool().run(
         ToolContext(user_id=uuid4(), channel="voice"), query="bills", list_name="bill",

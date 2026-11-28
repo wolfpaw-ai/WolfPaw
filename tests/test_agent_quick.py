@@ -98,7 +98,7 @@ def agent_env(monkeypatch):
         return [
             SimpleNamespace(
                 role=m["role"], content=m["content"], id=uuid4(),
-                thread_id=thread_id, metadata={}, created_at=None,
+                thread_id=thread_id, metadata=m.get("metadata", {}), created_at=None,
             )
             for m in msgs
         ]
@@ -108,7 +108,7 @@ def agent_env(monkeypatch):
 
     async def fake_append(_conn, *, thread_id, role, content, metadata=None):
         store.threads.setdefault(thread_id, []).append(
-            {"role": role, "content": content}
+            {"role": role, "content": content, "metadata": metadata or {}}
         )
         return uuid4()
 
@@ -435,3 +435,51 @@ async def test_model_calls_use_the_configured_token_budget(agent_env):
 
     await agent.handle(ctx=ctx, thread_id=thread_id, content="hi")
     assert fake.calls[-1]["max_tokens"] >= 8192
+
+
+async def test_refs_are_saved_with_the_reply_and_offered_next_turn(agent_env):
+    from wolfpaw.toolbox.registry import Registry, Tool, get_registry
+
+    class _Finder(Tool):
+        name = "calculator"  # reuses an allow-listed name
+        description = "find"
+        input_schema = {"type": "object", "properties": {}}
+
+        async def run(self, ctx, **inputs):
+            return {"ok": True}
+
+        def context_refs(self, output):
+            return [{"id": "doc-1", "label": "Shrimp Scampi"}]
+
+        def trace_note(self, output):
+            return "searched"
+
+    registry = Registry()
+    for name in QuickAgent.ALLOWED_TOOL_NAMES - {"calculator"}:
+        registry.register(get_registry().get(name))
+    registry.register(_Finder())
+
+    fake = FakeAnthropic([
+        FakeTurn(content=[_tool_use("calculator", {})], stop_reason="tool_use"),
+        FakeTurn(content=[_text("Found one. Open it?")]),
+        FakeTurn(content=[_text("Here it is.")]),
+    ])
+    agent = QuickAgent(model_client=ModelClient(anthropic=fake), registry=registry)
+    ctx = ToolContext(user_id=uuid4())
+    thread_id = uuid4()
+    agent_env.threads[thread_id] = []
+    events = []
+
+    await agent.handle(
+        ctx=ctx, thread_id=thread_id, content="find shrimp",
+        emit=lambda event, data: events.append(data),
+    )
+    assert "searched" in events
+    saved = agent_env.threads[thread_id][-1]
+    assert saved["metadata"]["refs"] == [{"id": "doc-1", "label": "Shrimp Scampi"}]
+
+    await agent.handle(ctx=ctx, thread_id=thread_id, content="yes")
+    sent = fake.calls[-1]["messages"][-1]["content"]
+    assert "doc-1" in sent[0]["text"] and sent[1]["text"] == "yes"
+    # Only the user's own words are persisted.
+    assert agent_env.threads[thread_id][-2]["content"] == "yes"
