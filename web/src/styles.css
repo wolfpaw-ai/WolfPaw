@@ -56,6 +56,7 @@ label > * { margin-top: 0.2rem; }
 
 .error { color: var(--error); margin: 0.6rem 0; }
 .hint { color: var(--fg-muted); font-size: 0.95em; }
+.pair-code { font-size: 1.6rem; letter-spacing: 0.12em; user-select: all; }
 
 /* ---- Auth pages ---- */
 .centered { padding: 4rem 1rem; }

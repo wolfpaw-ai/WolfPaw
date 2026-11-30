@@ -123,6 +123,19 @@ export interface UsageReport {
   periods: UsagePeriod[];
 }
 
+export interface VoicePairCodeResponse {
+  code: string;
+  expires_in_minutes: number;
+}
+
+export interface VoiceDevice {
+  id: string;
+  name: string;
+  created_at: string;
+  last_seen_at: string | null;
+  connected: boolean;
+}
+
 export interface TelegramLinkResponse {
   url: string;
   expires_in_minutes: number;

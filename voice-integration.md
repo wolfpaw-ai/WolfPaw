@@ -95,4 +95,6 @@ Optional, and additive to protocol 1. A device that can share its position adds 
 
 Built: device table and tokens, pairing, the WebSocket channel with `reply`/`progress`/`question`/`answer`, device choice and Telegram fallback, the Redis bridge for workers, the voice schedule channel, `announce` and `set_timer`, and the spoken-style hint (see `tests/test_channels_voice.py` and `tests/test_tool_announce.py`; the database tests are in `tests/test_voice_devices_db.py` and need `WOLFPAW_TEST_DATABASE_URL`).
 
-Not built: direct-text schedules, queueing for offline devices, a Profile-page UI for pairing codes (the endpoints exist), and `cancel_timer` from a tool (the message exists; no tool sends it yet).
+The web app's Profile page mints pairing codes and lists and removes paired devices.
+
+Not built: direct-text schedules, queueing for offline devices, and `cancel_timer` from a tool (the message exists; no tool sends it yet).
