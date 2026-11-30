@@ -270,6 +270,7 @@ class Router:
                 complexity_hint=complexity_hint,
                 emit=emit,
                 precomputed_plan=plan,
+                location=ctx.location,
             )
             final = outcome.final_answer
 

@@ -79,6 +79,12 @@ Set in `.env`:
 - `WOLFPAW_ALLOWED_EMAILS` — comma-separated allowlist of addresses that
   may sign in. Blank (default) leaves sign-up open. See "Restricting who
   can sign in" below.
+- `WOLFPAW_PLACES_PROVIDER` — map lookups for voice devices that share their
+  location. `osm` (default) needs no key and sends the user's coordinates to
+  OpenStreetMap's public servers; `none` turns it off. `WOLFPAW_OVERPASS_URL`
+  and `WOLFPAW_NOMINATIM_URL` point at other servers, for example if the busy
+  public Overpass server is failing. Nominatim's usage policy asks for an
+  identifying `WOLFPAW_PLACES_USER_AGENT`.
 - `WOLFPAW_E2B_API_KEY` (plus `WOLFPAW_SANDBOX_BACKEND=e2b`) — managed
   sandbox provider. The default `subprocess` backend is fine for
   single-user self-host but is **not a security boundary**.

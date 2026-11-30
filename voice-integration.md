@@ -51,8 +51,9 @@ Every message is JSON with a `type`. Messages that need correlation carry an `id
 - Nothing except `hello` is accepted before `hello`. Frames that aren't JSON objects are ignored.
 
 **Device → server**
-- `utterance {id, text}`: one finished speech-to-text result. The device generates `id`.
-- `answer {question_id, text}`: the reply to a pending `question`.
+- `utterance {id, text, location?}`: one finished speech-to-text result. The device generates `id`.
+- `answer {question_id, text, location?}`: the reply to a pending `question`.
+- `location {location}` (optional): the device's current position, between utterances. The server keeps only the latest and does nothing else with it yet.
 - `ack {id}`: a `notify` was played.
 - `alarm_ack {id, action: "stop" | "snooze", minutes?}`. The device stops a ringing alarm when the user says the wake word. To snooze, the user asks Wolfpaw ("remind me in ten minutes"); the device currently sends only `action: "stop"`.
 - `timer_fired {id}`: a device-local timer finished.
@@ -73,6 +74,22 @@ Every message is JSON with a `type`. Messages that need correlation carry an `id
 **Ordering and failures**
 - Each utterance runs as its own turn, so replies can arrive out of order; the device speaks them as they arrive. A failed turn still produces a spoken `reply` ("Sorry, something went wrong on my end.").
 - Only the first agent event of a turn produces a `progress` message.
+
+## Location
+
+Optional, and additive to protocol 1. A device that can share its position adds `"location"` to `hello.capabilities` and sends:
+
+```json
+{"lat": 30.2672, "lon": -97.7431, "at": "2030-01-01T17:02:11Z",
+ "accuracy_m": 12, "heading_deg": 85, "heading_source": "course",
+ "speed_mps": 1.3}
+```
+
+- `lat`, `lon` and `at` (ISO 8601 with a timezone) are required. `heading_source` is `course` (direction of travel) or `compass` (where the device points).
+- A turn uses only the location sent with its own `utterance`. One that is malformed, or more than `voice_location_max_age_seconds` (120) from the server's clock, is ignored.
+- It reaches tools as `ToolContext.location` ([location.py](src/wolfpaw/location.py)): [`nearby_places`](src/wolfpaw/toolbox/tools/nearby_places.py) and [`reverse_geocode`](src/wolfpaw/toolbox/tools/reverse_geocode.py).
+- It is not stored with the message or the thread; what the agent says or saves is. Sub-tasks run during the turn get it. Tasks sent to a background worker do not, nor do scheduled runs. An `answer`'s location doesn't change the turn that asked.
+- Lookups go to the configured places provider (OpenStreetMap's Overpass and Nominatim by default), which therefore receives the user's coordinates. Responses are cached in memory for five minutes. Set `WOLFPAW_PLACES_PROVIDER=none` to turn lookups off. Model-call traces can include what the location tools return.
 
 ## Order
 

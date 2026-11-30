@@ -74,7 +74,8 @@ class FakeTaskService:
     async def create_and_run(self, *, user_id, thread_id, content, title,
                              description=None, channel_for_completion=None,
                              complexity_hint="moderate", emit=None,
-                             parent_task_id=None, budget_cents=None):
+                             parent_task_id=None, budget_cents=None,
+                             location=None):
         self.calls.append({
             "user_id": user_id, "content": content, "title": title,
             "parent_task_id": parent_task_id, "budget_cents": budget_cents,
