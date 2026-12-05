@@ -110,7 +110,8 @@ class QuickAgent:
             "announce",
             "set_timer",
             "nearby_places",
-            "reverse_geocode",
+            "locate",
+            "route",
         }
     )
 
@@ -313,7 +314,7 @@ class QuickAgent:
             role = role + "\n\n" + summary_block
         system_prompt = await build_for_agent(
             user_id=ctx.user_id, agent_role=role, channel=ctx.channel,
-            location_shared=ctx.location is not None,
+            location=ctx.location,
         )
         for iteration in range(self._max_iterations):
             result = await self.model_client.call(

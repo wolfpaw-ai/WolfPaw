@@ -153,6 +153,7 @@ class TriageAgent:
             role = role + "\n\n" + summary_block
         system_prompt = await build_for_agent(
             user_id=ctx.user_id, agent_role=role,
+            location=ctx.location,
         )
         result = await self.model_client.call(
             user_id=ctx.user_id,

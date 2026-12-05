@@ -12,12 +12,14 @@ import re
 from typing import Any
 
 from wolfpaw.location import DeviceLocation
-from wolfpaw.places import Feature, PlacesError, PlacesProvider, geo
+from wolfpaw.places import Feature, PlacesError, PlacesProvider, geo, heading_trusted
 from wolfpaw.toolbox.registry import Tool, ToolContext, ToolError, register_tool
-from wolfpaw.toolbox.tools.reverse_geocode import require_location
+from wolfpaw.toolbox.tools.locate import require_location
 
 DEFAULT_RADIUS_M = 150
 MAX_RADIUS_M = 5000
+# 'Nearest X' searches start close and widen.
+SEARCH_RADII_M = (300, 1000, 3000)
 # From this radius, only landmarks and large features are fetched.
 WIDE_RADIUS_M = 500
 DEFAULT_LIMIT = 5
@@ -80,16 +82,65 @@ def _is_building(feature: Feature) -> bool:
     return feature.tags.get("building", "no") != "no"
 
 
+# Words that say nothing about what kind of place is wanted.
+_FILLER = frozenset({
+    "the", "a", "an", "some", "any", "nearest", "closest", "near", "nearby", "me",
+    "my", "place", "places", "store", "stores", "shop", "shops", "good", "best",
+    "open", "around", "here", "to", "for", "of", "in", "find",
+})
+# What people say, and the words the map uses for it.
+_SYNONYMS = {
+    "bike": "bike|bicycle|cycle", "bikes": "bike|bicycle|cycle", "bicycle": "bike|bicycle|cycle",
+    "gas": "fuel|gas", "gasoline": "fuel|gas", "petrol": "fuel|gas",
+    "grocery": "supermarket|grocery|convenience|greengrocer", "groceries": "supermarket|grocery|convenience|greengrocer",
+    "supermarket": "supermarket|grocery", "market": "supermarket|marketplace|grocery",
+    "coffee": "coffee|cafe", "cafe": "coffee|cafe",
+    "restroom": "toilets", "bathroom": "toilets", "toilet": "toilets",
+    "gym": "gym|fitness", "bar": "bar|pub|biergarten", "pub": "bar|pub",
+    "pharmacy": "pharmacy|chemist", "drugstore": "pharmacy|chemist",
+    "doctor": "doctors|clinic", "food": "restaurant|fast food|cafe",
+}
+# Asking for these means "what is that big thing", not "find me the nearest".
+_AREA_WORDS = frozenset({
+    "forest", "forests", "wood", "woods", "lake", "lakes", "river", "pond", "creek",
+    "water", "park", "parks", "mountain", "hill", "field",
+})
+
+
+def _words(query: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]+", query.lower())]
+
+
+def _terms(query: str) -> list[str]:
+    """Regex-safe alternations to look for: 'bike store' -> ['bike|bicycle|cycle']."""
+    terms: list[str] = []
+    for word in _words(query):
+        if word in _FILLER or word in _LARGE_WORDS or len(word) < 3:
+            continue
+        singular = word[:-1] if word.endswith("s") and not word.endswith("ss") else word
+        term = _SYNONYMS.get(word) or _SYNONYMS.get(singular) or singular
+        if term not in terms:
+            terms.append(term)
+    return terms[:3]
+
+
+def _is_search(query: str) -> bool:
+    """A 'find the nearest X' question, as opposed to one about a building,
+    a big thing or a natural area."""
+    words = _words(query)
+    if any(w in _BUILDING_WORDS or w in _LARGE_WORDS or w in _AREA_WORDS for w in words):
+        return False
+    return bool(_terms(query))
+
+
 def _matches(feature: Feature, query: str) -> bool:
-    words = query.lower().replace("?", " ").split()
+    words = _words(query)
     if any(w in _BUILDING_WORDS for w in words):
         return _is_building(feature)
-    terms = [w for w in words if len(w) > 2 and w not in _LARGE_WORDS and w != "the"]
+    terms = _terms(query)
     text = " ".join(f"{k} {v}" for k, v in feature.tags.items()).lower().replace("_", " ")
     # Whole words, so "park" doesn't match every parking garage.
-    return any(
-        re.search(rf"\b{re.escape(t.rstrip('s'))}s?\b", text) for t in terms
-    )
+    return any(re.search(rf"\b(?:{t.replace('_', ' ')})s?\b", text) for t in terms)
 
 
 def _score(
@@ -181,7 +232,11 @@ class NearbyPlacesTool(Tool):
         "What is around or in front of the user, from the location their device"
         " sent: buildings (use, floors, businesses inside), landmarks, water,"
         " parks and forests, with distance, direction, address and any facts on"
-        " the map (operator, ownership, access, wikipedia). Set `radius_m` from"
+        " the map (operator, ownership, access, wikipedia). Each result has a compass"
+        " direction, and lat and lon to pass to `route`. For the nearest of a kind"
+        " of place (pizza, a pharmacy, a bike shop) give `query` and `direction:"
+        " any`; it looks outward from 300 m up to 3 km until it finds one."
+        " Otherwise set `radius_m` from"
         " how the user describes it: the default for a building they are near;"
         " 1000 to 5000 for something large or far off, such as a forest, lake or"
         " distant landmark. Only works when the device shared a location."
@@ -199,7 +254,7 @@ class NearbyPlacesTool(Tool):
             },
             "direction": {
                 "type": "string", "enum": ["ahead", "any"],
-                "description": "'ahead' (default when the direction is known) or 'any'.",
+                "description": "'ahead' (default; used only when their facing is known) or 'any'.",
             },
             "limit": {
                 "type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": DEFAULT_LIMIT,
@@ -221,31 +276,34 @@ class NearbyPlacesTool(Tool):
         location, provider = require_location(ctx)
 
         notes: list[str] = []
-        heading = location.heading_deg if direction == "ahead" else None
-        if direction == "ahead":
-            if heading is None:
-                notes.append(
-                    "The device sent no direction, so these are in any direction."
-                    " If it matters, ask which side it is on."
-                )
-            elif (
-                location.heading_source == "course"
-                and (location.speed_mps or 0) < MIN_COURSE_SPEED_MPS
-            ):
-                notes.append(
-                    "The user is barely moving, so which way they face is uncertain."
-                    " Say so, or ask them to point their phone at it."
-                )
-
-        wide = radius >= WIDE_RADIUS_M
-        try:
-            features = await provider.features_near(
-                location.lat, location.lon, radius, wide=wide,
+        # Which way they face only counts when it is known: the phone is
+        # pointed, or they are walking. Otherwise look every way.
+        trusted = heading_trusted(location)
+        heading = location.heading_deg if direction == "ahead" and trusted else None
+        # Only worth mentioning when they were asked about what's in front of
+        # them; for anything else compass directions do the job.
+        if inputs.get("direction") == "ahead" and heading is None:
+            notes.append(
+                "Which way the user faces isn't known, so these are in every"
+                " direction, each with a compass direction. Ask them to point the"
+                " phone at it if it matters."
             )
+
+        searching = bool(query) and _is_search(query)
+        try:
+            if searching:
+                features, radius = await self._search(
+                    provider, location, query, radius, heading,
+                )
+            else:
+                features = await provider.features_near(
+                    location.lat, location.lon, radius, wide=radius >= WIDE_RADIUS_M,
+                )
         except PlacesError as e:
             raise ToolError(
-                f"{e}. You could use reverse_geocode and web_search instead."
+                f"{e}. You could use locate and web_search instead."
             ) from e
+        wide = radius >= WIDE_RADIUS_M and not searching
         features = [f for f in features if f.tags.get("name") or _is_building(f)]
 
         candidates = features
@@ -253,6 +311,9 @@ class NearbyPlacesTool(Tool):
             matching = [f for f in features if _matches(f, query)]
             if matching:
                 candidates = matching
+            elif searching:
+                candidates = []
+                notes.append(f"Nothing matching '{query}' within {radius} m.")
             else:
                 notes.append("Nothing matched the query exactly; showing what is there.")
         words = query.lower().split()
@@ -262,6 +323,9 @@ class NearbyPlacesTool(Tool):
         )
         if note:
             notes.append(note)
+        if searching:
+            # For "nearest X" the closest one wins, whatever its other merits.
+            ranked.sort(key=lambda r: r[1])
         top = ranked[:limit]
 
         tenants, tenant_ids = await self._tenants(
@@ -277,13 +341,18 @@ class NearbyPlacesTool(Tool):
                 "name": feature.tags.get("name"),
                 "kind": _kind(feature.tags),
                 "distance_m": round(distance),
+                "compass": geo.compass(bearing) if not inside else None,
                 "address": _address(feature.tags),
                 "facts": {k: feature.tags[k] for k in _FACT_KEYS if k in feature.tags},
             }
             if inside:
                 entry["direction"] = "the user is at or inside it"
-            elif location.heading_deg is not None:
+            elif trusted and location.heading_deg is not None:
                 entry["direction"] = geo.relative_direction(bearing, location.heading_deg)
+            if not inside:
+                # Where it is, to hand on to `route`.
+                point = geo.centre(feature)
+                entry["lat"], entry["lon"] = round(point[0], 5), round(point[1], 5)
             if feature.id in tenants:
                 entry["businesses_inside"] = tenants[feature.id]
             places.append(entry)
@@ -297,6 +366,22 @@ class NearbyPlacesTool(Tool):
         if notes:
             result["notes"] = notes
         return result
+
+    async def _search(
+        self, provider: PlacesProvider, location: DeviceLocation, query: str,
+        radius: int, heading: float | None,
+    ) -> tuple[list[Feature], int]:
+        """Look for a kind of place in growing circles until something matches,
+        so 'nearest pizza' finds one 800 m away without a huge first query."""
+        terms = _terms(query)
+        stages = [*SEARCH_RADII_M, *([radius] if radius > SEARCH_RADII_M[-1] else [])]
+        found: list[Feature] = []
+        reached = stages[0]
+        for reached in stages:
+            found = await provider.search_near(location.lat, location.lon, reached, terms)
+            if any(_matches(f, query) for f in found if f.tags.get("name")):
+                break
+        return found, reached
 
     async def _tenants(
         self, provider: PlacesProvider, buildings: list[Feature],

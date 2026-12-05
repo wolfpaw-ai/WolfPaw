@@ -16,6 +16,16 @@ Agent-callable tools and the registry that holds them. Importing the package reg
 - **`http_get`** — `httpx` GET → readability extraction for HTML, verbatim for non-HTML. Size-capped.
 - **`web_search`** — POST to Tavily, returns ranked results. Reads `WOLFPAW_TAVILY_API_KEY` at call time so missing key surfaces as an actionable `ToolError`.
 
+### Location (voice devices)
+
+Available only on a turn that carries a location, which today means a voice device that shares its position (see [`voice-integration.md`](../../../voice-integration.md)). Each raises a `ToolError` when there is none. The model never sees the coordinates: the tools read them from the turn, and the prompt gets the street and town (looked up while triage runs, so it adds no time) and whether the user is moving or pointing the phone.
+
+- **`nearby_places`** — what is around the user. Every result has a compass direction (and, when their facing is known, left/right/ahead), lat and lon to hand to `route`, and tag facts such as building use, businesses inside a building, water and park or forest areas with operator and access. A query for a kind of place ("pizza", "bike store", "pharmacy") is a *nearest* search: it looks from 300 m out to 3 km until it finds one and returns the closest first (common words are mapped to the map's own, so "bike" finds `shop=bicycle`). Other queries ("big building", "forest") describe what is ahead; `radius_m` (20–5000, default 150) sets the scale, and 500 m or more also looks for the large areas the user may be facing. Facing counts only when the phone is pointed or the user is walking; otherwise the tool looks every way and says so.
+- **`locate`** — with no input, the street address and neighbourhood where the user is. With `place` (a name, address or landmark), where it is from here: address, distance and compass direction, at any range.
+- **`route`** — distance, time and the first few steps to a place, walking, biking or driving, with street names ("head east on Ohlen Rd", "turn left onto Burnet Rd"). Takes a name or address, or lat/lon from an earlier result. Left and right in the steps are relative to the way the traveller is going; `first_step_relative_to_user` is added only when their facing is known.
+
+All three read OpenStreetMap through [`places/`](../places/osm.py): Overpass for features, Nominatim for addresses and place names, and a routing server for `route` (`WOLFPAW_ROUTING_URL`). Responses are cached for five minutes. `WOLFPAW_PLACES_PROVIDER=none` turns them off.
+
 ### SQL — user data tables
 
 The user's private SQL workspace lives in the `user_data_<uuid_hex>` Postgres schema. Identifiers are validated; values are passed as `$N` parameters (never interpolated); the JSONB codec is registered globally so dicts pass straight through to `jsonb` columns.

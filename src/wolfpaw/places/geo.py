@@ -35,6 +35,36 @@ def bearing_of(xy: XY) -> float:
     return math.degrees(math.atan2(xy[0], xy[1])) % 360
 
 
+_COMPASS = (
+    "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west",
+)
+
+
+def compass(bearing: float) -> str:
+    """The nearest of eight compass points: 80 -> 'east'."""
+    return _COMPASS[round((bearing % 360) / 45) % 8]
+
+
+def distance_m(a: Point, b: Point) -> float:
+    x, y = to_xy(a, b)
+    return math.hypot(x, y)
+
+
+def bearing_to(a: Point, b: Point) -> float:
+    """Compass bearing from `a` to `b`."""
+    return bearing_of(to_xy(a, b))
+
+
+def centre(feature: Feature) -> Point:
+    """A representative point: the feature's own for a point, else the middle
+    of its outline."""
+    points = [p for line in feature.lines for p in line]
+    return (
+        sum(p[0] for p in points) / len(points),
+        sum(p[1] for p in points) / len(points),
+    )
+
+
 def angle_between(a: float, b: float) -> float:
     """Smallest angle between two bearings, 0 to 180."""
     return abs((a - b + 180) % 360 - 180)

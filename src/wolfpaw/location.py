@@ -26,6 +26,9 @@ class DeviceLocation:
     heading_deg: float | None = None
     heading_source: str | None = None
     speed_mps: float | None = None
+    # Where this is in words ("near 600 Congress Ave, Downtown, Austin"),
+    # looked up by the server during triage; never sent by a device.
+    place: str | None = None
 
     def __repr__(self) -> str:
         # Coarse (about 100 m), so a logged context doesn't record where

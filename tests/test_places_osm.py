@@ -82,3 +82,21 @@ async def test_failures_raise_without_coordinates(response):
     with pytest.raises(PlacesError) as error:
         await _provider(lambda request: response).features_near(30, -97, 150, wide=False)
     assert "30.0" not in str(error.value)
+
+
+def test_search_query_and_route_parsing():
+    from wolfpaw.places.osm import parse_route, search_query
+
+    query = search_query(30.0, -97.0, 300, ["bike|bicycle"])
+    assert '["name"~"bike|bicycle",i]' in query and '["shop"~"bike|bicycle",i]' in query
+    assert query.endswith("out tags geom 80;")
+    route = parse_route({"code": "Ok", "routes": [{"distance": 812.4, "duration": 590, "legs": [{"steps": [
+        {"name": "Ohlen Rd", "distance": 300, "maneuver": {"type": "depart", "bearing_after": 90}},
+        {"name": "", "distance": 0, "maneuver": {"type": "arrive"}},
+    ]}]}]})
+    assert route["distance_m"] == 812 and route["duration_s"] == 590
+    assert route["steps"][0] == {
+        "type": "depart", "modifier": None, "name": "Ohlen Rd", "distance_m": 300, "bearing_after": 90,
+    }
+    with pytest.raises(PlacesError):
+        parse_route({"code": "NoRoute", "routes": []})

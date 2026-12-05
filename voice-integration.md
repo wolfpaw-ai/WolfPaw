@@ -62,6 +62,7 @@ Every message is JSON with a `type`. Messages that need correlation carry an `id
 
 **Server → device**
 - `progress {in_reply_to}`: optional "thinking" earcon. Not spoken.
+- `activity {in_reply_to, event, text}`: what the agent is doing (`triage`, `tool`, and so on), the same stream the web app shows. Sent only to a device whose `hello` lists the `"activity"` capability. For display; never spoken.
 - `reply {in_reply_to, text}`: speak it.
 - `question {question_id, text, expires_at}`: speak it, then listen for the answer until `expires_at`. If no answer arrives, the pending question expires the same way an unanswered Telegram question does.
 - `notify {id, text, priority: "info" | "alarm", expires_at}`: speak it (chime first for `info`), then `ack`. Repeat an `alarm` until `alarm_ack`. The server may redeliver a `notify` whose `ack` was lost, so the device dedupes by `id`. Anything past `expires_at` is dropped.
@@ -87,9 +88,9 @@ Optional, and additive to protocol 1. A device that can share its position adds 
 
 - `lat`, `lon` and `at` (ISO 8601 with a timezone) are required. `heading_source` is `course` (direction of travel) or `compass` (where the device points).
 - A turn uses only the location sent with its own `utterance`. One that is malformed, or more than `voice_location_max_age_seconds` (120) from the server's clock, is ignored.
-- It reaches tools as `ToolContext.location` ([location.py](src/wolfpaw/location.py)): [`nearby_places`](src/wolfpaw/toolbox/tools/nearby_places.py) and [`reverse_geocode`](src/wolfpaw/toolbox/tools/reverse_geocode.py).
+- It reaches tools as `ToolContext.location` ([location.py](src/wolfpaw/location.py)): [`nearby_places`](src/wolfpaw/toolbox/tools/nearby_places.py), [`locate`](src/wolfpaw/toolbox/tools/locate.py) and [`route`](src/wolfpaw/toolbox/tools/route.py). While triage runs, the server looks up the street and town (cached, best effort, at most 3 s) and the prompt gets that plus how the user is moving ("near 600 Congress Ave, Downtown, Austin (moving east)"); the coordinates go only to the tools.
 - It is not stored with the message or the thread; what the agent says or saves is. Sub-tasks run during the turn get it. Tasks sent to a background worker do not, nor do scheduled runs. An `answer`'s location doesn't change the turn that asked.
-- Lookups go to the configured places provider (OpenStreetMap's Overpass and Nominatim by default), which therefore receives the user's coordinates. Responses are cached in memory for five minutes. Set `WOLFPAW_PLACES_PROVIDER=none` to turn lookups off. Model-call traces can include what the location tools return.
+- Lookups go to the configured places provider (OpenStreetMap's Overpass, Nominatim and a routing server by default), which therefore receives the user's coordinates and, for `route`, the destination. Responses are cached in memory for five minutes. Set `WOLFPAW_PLACES_PROVIDER=none` to turn lookups off. Model-call traces can include what the location tools return.
 
 ## Order
 
