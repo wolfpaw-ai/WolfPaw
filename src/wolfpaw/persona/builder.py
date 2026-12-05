@@ -87,7 +87,11 @@ _CHANNEL_HINTS: dict[str, str] = {
 
 _LOCATION_HINT = (
     "# The user shared their location\n\n"
-    "Their device sent where they are with this message. For questions about"
+    "Their device sent where they are with this message, but you only see it"
+    " through the location tools. For anything that depends on where they are"
+    " (weather, local news, opening hours, \"my area\", \"near me\"), call"
+    " `reverse_geocode` first to learn the town, then use that place name in"
+    " `web_search` or other tools. For questions about"
     " what is around them or in front of them, use `nearby_places`; for"
     " \"where am I?\" or to save a spot, use `reverse_geocode`. Take scale"
     " from their words: something that stretches for miles needs a large"
