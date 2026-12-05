@@ -85,6 +85,21 @@ _CHANNEL_HINTS: dict[str, str] = {
 }
 
 
+_LOCATION_HINT = (
+    "# The user shared their location\n\n"
+    "Their device sent where they are with this message. For questions about"
+    " what is around them or in front of them, use `nearby_places`; for"
+    " \"where am I?\" or to save a spot, use `reverse_geocode`. Take scale"
+    " from their words: something that stretches for miles needs a large"
+    " `radius_m`. Name the best match or two with a rough distance. For"
+    " something the map data doesn't hold, such as whether a building is"
+    " condos or apartments, search the web with its address and say where the"
+    " answer came from. If the tool says it can't tell which way they are"
+    " facing, say so and ask. Never read coordinates aloud, and don't claim"
+    " to see anything."
+)
+
+
 def channel_hint(channel: str | None) -> str:
     """Guidance for the channel a turn arrived on, or '' if it has none."""
     return _CHANNEL_HINTS.get(channel or "", "")
@@ -184,6 +199,7 @@ def build_system_prompt(
     agent_role: str,
     now: datetime | None = None,
     channel: str | None = None,
+    location_shared: bool = False,
 ) -> str:
     """Pure assembly — no I/O. Useful for tests + for the runtime helper.
 
@@ -199,12 +215,15 @@ def build_system_prompt(
     hint = channel_hint(channel)
     if hint:
         parts.append(hint)
+    if location_shared:
+        parts.append(_LOCATION_HINT)
     parts.append(f"# Your role\n\n{agent_role.strip()}")
     return "\n\n---\n\n".join(parts)
 
 
 async def build_for_agent(
     *, user_id: UUID, agent_role: str, channel: str | None = None,
+    location_shared: bool = False,
 ) -> str:
     """Runtime helper used by every agent's call path. Falls back to a
     bare agent_role on Soul / DB load failures so the call still goes
@@ -222,4 +241,5 @@ async def build_for_agent(
     return build_system_prompt(
         soul=soul, user_profile=profile, agent_role=agent_role,
         now=datetime.now(timezone.utc), channel=channel,
+        location_shared=location_shared,
     )

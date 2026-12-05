@@ -1,4 +1,4 @@
-// User File editor + Telegram channel linking. The User File flows
+// User File editor + channel linking (Telegram, voice devices). The User File flows
 // into every agent's system prompt via persona.builder (step 17), so
 // edits here change the next turn's behavior.
 
@@ -8,8 +8,14 @@ import {
   integrations as integrationsApi,
   profile as profileApi,
   telegram,
+  voice,
 } from "../api/client";
-import type { IntegrationCard, UserProfile } from "../api/types";
+import type {
+  IntegrationCard,
+  UserProfile,
+  VoiceDevice,
+  VoicePairCodeResponse,
+} from "../api/types";
 
 export function ProfilePage() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -109,6 +115,7 @@ export function ProfilePage() {
 
       <h2>Channels</h2>
       <TelegramLinkButton />
+      <VoiceDevices />
 
       <IntegrationCards />
     </main>
@@ -154,6 +161,99 @@ function TelegramLinkButton() {
           <small>{url}</small>
         </p>
       )}
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+
+// Pairing codes for voice devices, and the devices already paired.
+function VoiceDevices() {
+  const [devices, setDevices] = useState<VoiceDevice[]>([]);
+  const [pairing, setPairing] = useState<VoicePairCodeResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (e) {
+      setError(e instanceof ApiError ? String(e.detail) : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const load = useCallback(async () => {
+    setDevices(await voice.devices());
+  }, []);
+
+  useEffect(() => {
+    load().catch((e) =>
+      setError(e instanceof ApiError ? String(e.detail) : String(e)),
+    );
+  }, [load]);
+
+  function onRemove(device: VoiceDevice) {
+    if (!window.confirm(`Remove "${device.name}"? It will need to be paired again.`)) {
+      return;
+    }
+    run(async () => {
+      await voice.revoke(device.id);
+      await load();
+    });
+  }
+
+  return (
+    <div>
+      <h3>Voice devices</h3>
+      <p>
+        Talk to Wolfpaw from a paired device. Enter a pairing code on the
+        device; each code works once.
+      </p>
+      <button
+        onClick={() => run(async () => setPairing(await voice.mintPairCode()))}
+        disabled={busy}
+      >
+        Get pairing code
+      </button>
+      {pairing && (
+        <p>
+          <code className="pair-code">{pairing.code}</code>
+          <br />
+          <small>Expires in {pairing.expires_in_minutes} minutes.</small>
+        </p>
+      )}
+      {devices.length > 0 && (
+        <table className="data">
+          <thead>
+            <tr><th>Device</th><th>Status</th><th>Last seen</th><th></th></tr>
+          </thead>
+          <tbody>
+            {devices.map((device) => (
+              <tr key={device.id}>
+                <td>{device.name}</td>
+                <td>{device.connected ? "Connected" : "Offline"}</td>
+                <td>
+                  {device.last_seen_at
+                    ? new Date(device.last_seen_at).toLocaleString()
+                    : "Never"}
+                </td>
+                <td>
+                  <button className="danger" onClick={() => onRemove(device)} disabled={busy}>
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <button className="link-button" onClick={() => run(load)} disabled={busy}>
+        Refresh devices
+      </button>
       {error && <p className="error">{error}</p>}
     </div>
   );

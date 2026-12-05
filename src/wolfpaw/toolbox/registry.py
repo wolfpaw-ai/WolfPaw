@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 from uuid import UUID
 
+from wolfpaw.location import DeviceLocation
+
 # Channel emit callback: (event, data) → pushed to the user's live stream
 # (e.g. the web SSE queue). Defined here — the lowest layer — so tools can
 # type against it without importing the router/executor (which import this
@@ -62,6 +64,9 @@ class ToolContext:
     # request through to another agent unchanged. None when there is no
     # live user message (scheduled runs, plan steps).
     user_message: str | None = None
+    # Where the user was when they sent this turn, if their device shared
+    # it. None for scheduled runs and channels without location.
+    location: DeviceLocation | None = None
 
 
 class Tool(ABC):

@@ -17,6 +17,8 @@ import type {
   UsageScope,
   UserMe,
   UserProfile,
+  VoiceDevice,
+  VoicePairCodeResponse,
   WorkspaceFile,
 } from "./types";
 
@@ -177,6 +179,25 @@ export const telegram = {
       "/channels/telegram/link-token",
       { method: "POST", body: "{}" },
     );
+  },
+};
+
+// --- voice devices ------------------------------------------------------
+
+export const voice = {
+  async mintPairCode(): Promise<VoicePairCodeResponse> {
+    return call<VoicePairCodeResponse>(
+      "/channels/voice/pair-code",
+      { method: "POST", body: "{}" },
+    );
+  },
+  async devices(): Promise<VoiceDevice[]> {
+    return call<VoiceDevice[]>("/channels/voice/devices");
+  },
+  async revoke(id: string): Promise<void> {
+    await call<void>(`/channels/voice/devices/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   },
 };
 

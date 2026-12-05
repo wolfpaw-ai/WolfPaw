@@ -29,6 +29,7 @@ from uuid import UUID
 from fastapi import WebSocket
 
 from wolfpaw.config import get_settings
+from wolfpaw.location import DeviceLocation
 from wolfpaw.tracing import get_logger
 
 log = get_logger()
@@ -73,6 +74,9 @@ class DeviceConn:
         self.ws = ws
         self.audio_ok = True
         self.last_active = 0.0
+        self.capabilities: frozenset[str] = frozenset()
+        # The latest position the device sent, from any message.
+        self.location: DeviceLocation | None = None
         self._lock = asyncio.Lock()
 
     def info(self) -> DeviceInfo:

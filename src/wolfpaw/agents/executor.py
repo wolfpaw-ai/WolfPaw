@@ -671,6 +671,7 @@ class ExecutorAgent:
         prompt = _build_step_prompt(step, plan, prior)
         system = await build_for_agent(
             user_id=ctx.user_id, agent_role=_AGENT_ROLE, channel=ctx.channel,
+            location_shared=ctx.location is not None,
         )
         result = await self.model_client.call(
             user_id=ctx.user_id,
@@ -852,6 +853,7 @@ class ExecutorAgent:
                 # make the timeline confusing. The parent's step.start /
                 # step.end events show that the subagent ran.
                 emit=None,
+                location=ctx.location,
             )
 
         if outcome.task.status != "completed":
@@ -882,6 +884,7 @@ class ExecutorAgent:
         system = await build_for_agent(
             user_id=ctx.user_id, agent_role=_SYNTHESIS_AGENT_ROLE,
             channel=ctx.channel,
+            location_shared=ctx.location is not None,
         )
         result = await self.model_client.call(
             user_id=ctx.user_id,

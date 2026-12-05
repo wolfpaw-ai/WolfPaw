@@ -46,6 +46,7 @@ from wolfpaw.agents.post_evaluator import (
 )
 from wolfpaw.agents.quick import QuickAgent, get_quick_agent
 from wolfpaw.agents.skill_distiller import maybe_distill_skill
+from wolfpaw.location import DeviceLocation
 from wolfpaw.memory import procedural, task_events, tasks as tasks_dao
 from wolfpaw.memory.db import acquire
 from wolfpaw.schemas import ExecutionPlan, Plan, PostEvalVerdict
@@ -259,6 +260,7 @@ class TaskService:
         parent_task_id: UUID | None = None,
         budget_cents: int | None = None,
         precomputed_plan: Plan | None = None,
+        location: DeviceLocation | None = None,
     ) -> TaskOutcome:
         """Create + immediately run, in the same process. The Router
         uses this when workers are disabled; subagents (step 16) use it
@@ -297,6 +299,7 @@ class TaskService:
             emit=emit,
             precomputed_plan=precomputed_plan,
             channel=channel,
+            location=location,
         )
 
     # --- internal pipeline ---------------------------------------------------
@@ -313,9 +316,14 @@ class TaskService:
         precomputed_plan: Plan | None = None,
         agentic: bool = False,
         channel: str | None = None,
+        location: DeviceLocation | None = None,
     ) -> TaskOutcome:
+        # `location` is only passed for tasks run in the requesting process;
+        # it is deliberately not stored with the task, so background runs
+        # have none.
         ctx = ToolContext(
             user_id=user_id, task_id=task_id, emit=emit, channel=channel,
+            location=location,
         )
 
         # Transition to running.

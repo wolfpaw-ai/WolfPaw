@@ -55,10 +55,12 @@ class FakeRouter:
         self.reply = reply
         self.events = list(events)
         self.calls = []
+        self.locations = []
         self.fail = False
 
     async def handle(self, *, ctx, thread_id, content, emit=None):
         self.calls.append({"channel": ctx.channel, "content": content})
+        self.locations.append(ctx.location)
         if self.fail:
             raise RuntimeError("model down")
         for event, data in self.events:
@@ -595,3 +597,26 @@ def test_revoking_someone_elses_device_is_a_404(rig):
 
     rig.monkeypatch.setattr(voice.voice_devices, "revoke", revoke)
     assert rig.client.delete(f"/channels/voice/devices/{uuid4()}").status_code == 404
+
+
+# --- location -----------------------------------------------------------------
+
+
+def test_location_reaches_the_turn_and_only_that_turn(rig):
+    here = {"lat": 30.0, "lon": -97.0, "at": datetime.now(timezone.utc).isoformat()}
+    stale = {**here, "at": "2020-01-01T00:00:00Z"}
+    with _connect(rig) as ws:
+        ws.send_json({"type": "hello", "protocol": 1, "capabilities": ["speech", "location"]})
+        ws.receive_json()
+        assert "location" in rig.hub.get(str(DEVICE_ID)).capabilities
+        for i, location in enumerate([here, None, stale, "nonsense"]):
+            message = {"type": "utterance", "id": f"u{i}", "text": "where am I?"}
+            if location is not None:
+                message["location"] = location
+            ws.send_json(message)
+            assert ws.receive_json()["type"] == "reply"
+        ws.send_json({"type": "location", "location": {**here, "lat": 31.0}})
+        ws.send_json({"type": "ping"})
+        ws.receive_json()
+        assert rig.hub.get(str(DEVICE_ID)).location.lat == 31.0
+    assert [loc and loc.lat for loc in rig.router.locations] == [30.0, None, None, None]

@@ -262,6 +262,19 @@ class Settings(BaseSettings):
     # stops pinging.
     voice_pair_code_ttl_minutes: int = 15
     voice_presence_ttl_seconds: int = 120
+    # A location older than this when a turn starts is ignored.
+    voice_location_max_age_seconds: int = 120
+
+    # Places lookups (`nearby_places`, `reverse_geocode`) for devices that
+    # share their location. "osm" uses OpenStreetMap and needs no key;
+    # "none" turns the tools off. The default endpoints are shared public
+    # servers with fair-use limits; point these at your own if you outgrow
+    # them. Nominatim requires an identifying User-Agent.
+    places_provider: str = "osm"               # "osm" | "none"
+    overpass_url: str = "https://overpass-api.de/api/interpreter"
+    nominatim_url: str = "https://nominatim.openstreetmap.org"
+    places_user_agent: str = "wolfpaw-places/1"
+    places_timeout_seconds: float = 12.0
 
     # Slack (step 21). One Slack app per deployment; each workspace
     # installs the app via the OAuth flow which stores a per-workspace

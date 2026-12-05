@@ -39,6 +39,7 @@ from wolfpaw.channels.voice_hub import (
     pick_device,
 )
 from wolfpaw.config import get_settings
+from wolfpaw.location import DeviceLocation, parse_location
 from wolfpaw.memory import (
     conversational as conv,
     pending_questions as pq_dao,
@@ -325,6 +326,9 @@ async def _serve(ws: WebSocket, device: voice_devices.VoiceDevice) -> None:
                     await ws.send_json({"type": "error", "code": "unsupported_protocol"})
                     await ws.close(code=CLOSE_BAD_PROTOCOL)
                     return
+                capabilities = message.get("capabilities")
+                if isinstance(capabilities, list):
+                    conn.capabilities = frozenset(str(c) for c in capabilities)
                 hub.register(conn)
                 await bus.update_presence(conn.info())
                 await _touch(device.id)
@@ -341,7 +345,10 @@ async def _serve(ws: WebSocket, device: voice_devices.VoiceDevice) -> None:
             elif kind == "utterance":
                 _start_turn(conn, turns, message)
             elif kind == "answer":
+                _read_location(conn, message)
                 await _handle_answer(conn, message)
+            elif kind == "location":
+                _read_location(conn, message)
             elif kind == "status":
                 conn.audio_ok = message.get("audio") != "unavailable"
                 await bus.update_presence(conn.info())
@@ -378,12 +385,27 @@ def _start_turn(conn: DeviceConn, turns: dict[str, asyncio.Task], message: dict[
     if not text:
         return
     conn.last_active = time.time()
-    task = asyncio.create_task(_run_turn(conn, utterance_id, text))
+    # Only a location sent with this utterance is used for its turn.
+    location = _read_location(conn, message)
+    task = asyncio.create_task(_run_turn(conn, utterance_id, text, location))
     turns[utterance_id] = task
     task.add_done_callback(lambda _t, i=utterance_id: turns.pop(i, None))
 
 
-async def _run_turn(conn: DeviceConn, utterance_id: str, text: str) -> None:
+def _read_location(conn: DeviceConn, message: dict[str, Any]) -> DeviceLocation | None:
+    """The usable location in a message, if any; also remembered on `conn`."""
+    location = parse_location(
+        message.get("location"),
+        max_age_seconds=get_settings().voice_location_max_age_seconds,
+    )
+    if location is not None:
+        conn.location = location
+    return location
+
+
+async def _run_turn(
+    conn: DeviceConn, utterance_id: str, text: str, location: DeviceLocation | None = None,
+) -> None:
     """Run one utterance through the agent and speak the result."""
     progress_sent = False
 
@@ -404,7 +426,9 @@ async def _run_turn(conn: DeviceConn, utterance_id: str, text: str) -> None:
             if thread_id is None:
                 thread_id = await conv.get_or_create_thread(db, user_id=conn.user_id, channel=_channel.name)
 
-        ctx = ToolContext(user_id=conn.user_id, channel=_channel.name, emit=emit)
+        ctx = ToolContext(
+            user_id=conn.user_id, channel=_channel.name, emit=emit, location=location,
+        )
         reply = await get_router().handle(ctx=ctx, thread_id=thread_id, content=text, emit=emit)
         await conn.send({"type": "reply", "in_reply_to": utterance_id, "text": reply})
     except asyncio.CancelledError:
