@@ -18,6 +18,8 @@ row is created, payload = task_id) so clients can /task <id> for status.
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import json
 from typing import Awaitable, Callable
 from uuid import UUID
@@ -50,6 +52,7 @@ from wolfpaw.agents.triage import (
 from wolfpaw.memory import conversational as conv
 from wolfpaw.memory import procedural, task_events
 from wolfpaw.memory.db import acquire
+from wolfpaw.places import describe_location
 from wolfpaw.schemas import ExecutionPlan, Plan, PostEvalVerdict
 from wolfpaw.toolbox.registry import ToolContext
 from wolfpaw.tracing import get_logger
@@ -127,9 +130,22 @@ class Router:
         content: str,
         emit: EmitFn | None = None,
     ) -> str:
-        verdict = await self.triage.classify(
-            ctx=ctx, thread_id=thread_id, content=content,
+        # Look up where the user is while triage runs, which takes longer, so
+        # the town is in the prompt without costing time or a model call.
+        place = (
+            asyncio.create_task(describe_location(ctx.location))
+            if ctx.location is not None and ctx.location.place is None else None
         )
+        try:
+            verdict = await self.triage.classify(
+                ctx=ctx, thread_id=thread_id, content=content,
+            )
+        except BaseException:
+            if place is not None:
+                place.cancel()
+            raise
+        if place is not None:
+            ctx = dataclasses.replace(ctx, location=await place)
         log.info(
             "router.triage.verdict",
             user_id=str(ctx.user_id),

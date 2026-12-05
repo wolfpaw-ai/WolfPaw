@@ -350,7 +350,10 @@ wolfpaw/
                                      #   slash commands, REST routes  [README]
     toolbox/                         # tool registry + 20+ tools (info, docs, SQL CRUD,
                                      #   sandbox, artifacts, ask_user, doc search,
-                                     #   integrations)  [README]
+                                     #   integrations, location lookups)  [README]
+    places/                          # location lookups for voice devices:
+                                     #   OpenStreetMap (Overpass, Nominatim), geometry
+    location.py                      # DeviceLocation parsing for voice turns
     workers/                         # arq job runner: compact_thread, embed_message,
                                      #   embed_workspace_file, run_task, channel
                                      #   dispatch, sleep_cycle  [README]

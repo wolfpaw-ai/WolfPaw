@@ -208,6 +208,19 @@ def test_progress_is_sent_once_per_utterance(rig):
     assert kinds == ["progress", "reply"]
 
 
+def test_activity_events_go_only_to_devices_that_ask_for_them(rig):
+    rig.router.events = [("triage", "quick — simple"), ("tool", "web_search(pizza)")]
+    with _connect(rig) as ws:
+        ws.send_json({"type": "hello", "protocol": 1, "capabilities": ["speech", "activity"]})
+        assert ws.receive_json()["type"] == "welcome"
+        ws.send_json({"type": "utterance", "id": "u1", "text": "pizza near me"})
+        messages = [ws.receive_json() for _ in range(4)]
+    assert [m["type"] for m in messages] == ["activity", "progress", "activity", "reply"]
+    assert messages[2] == {
+        "type": "activity", "in_reply_to": "u1", "event": "tool", "text": "web_search(pizza)",
+    }
+
+
 def test_a_failing_turn_still_gets_a_spoken_reply(rig):
     rig.router.fail = True
     with _connect(rig) as ws:

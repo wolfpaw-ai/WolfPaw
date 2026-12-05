@@ -59,6 +59,46 @@ def businesses_query(boxes: list[tuple[float, float, float, float]], *, timeout:
     return f"{_header(timeout)}({clauses});out tags geom;"
 
 
+_SEARCH_KEYS = ("name", "amenity", "shop", "cuisine", "tourism", "leisure")
+
+
+def search_query(
+    lat: float, lon: float, radius_m: int, terms: list[str], *, timeout: int = 10,
+) -> str:
+    """Named things whose name or kind matches any of `terms`, which must
+    already be regex-safe (letters, digits and `|`)."""
+    around = f"(around:{int(radius_m)},{lat:.{_DIGITS}f},{lon:.{_DIGITS}f})"
+    pattern = "|".join(terms)
+    clauses = "".join(f'nwr{around}["{k}"~"{pattern}",i];' for k in _SEARCH_KEYS)
+    return f"{_header(timeout)}({clauses});out tags geom 80;"
+
+
+_PROFILES = {"walk": "routed-foot", "bike": "routed-bike", "drive": "routed-car"}
+
+
+def parse_route(data: dict[str, Any]) -> dict[str, Any]:
+    routes = data.get("routes") or []
+    if data.get("code") != "Ok" or not routes:
+        raise PlacesError("no route found between those places")
+    route = routes[0]
+    steps = []
+    for leg in route.get("legs", []):
+        for step in leg.get("steps", []):
+            maneuver = step.get("maneuver") or {}
+            steps.append({
+                "type": maneuver.get("type"),
+                "modifier": maneuver.get("modifier"),
+                "name": step.get("name") or "",
+                "distance_m": round(step.get("distance", 0)),
+                "bearing_after": maneuver.get("bearing_after"),
+            })
+    return {
+        "distance_m": round(route.get("distance", 0)),
+        "duration_s": round(route.get("duration", 0)),
+        "steps": steps,
+    }
+
+
 def areas_query(points: list[Point], *, timeout: int = 10) -> str:
     parts = [_header(timeout)]
     for i, (lat, lon) in enumerate(points):
@@ -118,10 +158,12 @@ def parse_areas(data: dict[str, Any], count: int) -> list[list[dict[str, str]]]:
 class OSMProvider:
     def __init__(
         self, *, overpass_url: str, nominatim_url: str, user_agent: str,
-        timeout_seconds: float, transport: httpx.AsyncBaseTransport | None = None,
+        timeout_seconds: float, routing_url: str = "https://routing.openstreetmap.de",
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._overpass_url = overpass_url
         self._nominatim_url = nominatim_url.rstrip("/")
+        self._routing_url = routing_url.rstrip("/")
         self._headers = {"User-Agent": user_agent}
         self._timeout = timeout_seconds
         self._query_timeout = max(1, int(timeout_seconds) - 2)
@@ -190,8 +232,7 @@ class OSMProvider:
         query = areas_query(points, timeout=self._query_timeout)
         return parse_areas(await self._overpass(query), len(points))
 
-    async def reverse(self, lat: float, lon: float) -> dict[str, Any]:
-        key = f"reverse:{lat:.{_DIGITS}f},{lon:.{_DIGITS}f}"
+    async def _nominatim(self, path: str, params: dict[str, Any], key: str) -> Any:
         cached = self._cached(key)
         if cached is not None:
             return cached
@@ -200,16 +241,54 @@ class OSMProvider:
             if wait > 0:
                 await asyncio.sleep(wait)
             try:
-                data = await self._request(
-                    "GET", f"{self._nominatim_url}/reverse",
-                    params={
-                        "format": "jsonv2", "lat": f"{lat:.5f}", "lon": f"{lon:.5f}",
-                        "zoom": 18, "addressdetails": 1,
-                    },
-                )
+                data = await self._request("GET", f"{self._nominatim_url}/{path}", params=params)
             finally:
                 self._nominatim_last = time.monotonic()
-        if "error" in data:
+        if isinstance(data, dict) and "error" in data:
             raise PlacesError("no address found here")
         self._store(key, data)
         return data
+
+    async def reverse(self, lat: float, lon: float) -> dict[str, Any]:
+        return await self._nominatim(
+            "reverse",
+            {"format": "jsonv2", "lat": f"{lat:.5f}", "lon": f"{lon:.5f}",
+             "zoom": 18, "addressdetails": 1},
+            f"reverse:{lat:.{_DIGITS}f},{lon:.{_DIGITS}f}",
+        )
+
+    async def search_near(
+        self, lat: float, lon: float, radius_m: int, terms: list[str],
+    ) -> list[Feature]:
+        query = search_query(lat, lon, radius_m, terms, timeout=self._query_timeout)
+        return parse_features(await self._overpass(query))
+
+    async def search(self, query: str, near: Point, limit: int = 3) -> list[dict[str, Any]]:
+        lat, lon = near
+        span = 0.3  # degrees: a preference for this area, not a limit
+        data = await self._nominatim(
+            "search",
+            {"format": "jsonv2", "q": query, "limit": limit, "addressdetails": 1,
+             "viewbox": f"{lon - span:.4f},{lat + span:.4f},{lon + span:.4f},{lat - span:.4f}"},
+            f"search:{query.lower()}:{lat:.2f},{lon:.2f}",
+        )
+        return [
+            {
+                "lat": float(item["lat"]), "lon": float(item["lon"]),
+                "name": item.get("name") or None,
+                "display_name": item.get("display_name"),
+                "address": item.get("address") or {},
+            }
+            for item in data if "lat" in item and "lon" in item
+        ]
+
+    async def route(self, origin: Point, destination: Point, mode: str) -> dict[str, Any]:
+        profile = _PROFILES.get(mode)
+        if profile is None:
+            raise PlacesError("mode must be walk, bike or drive")
+        coords = f"{origin[1]:.5f},{origin[0]:.5f};{destination[1]:.5f},{destination[0]:.5f}"
+        data = await self._request(
+            "GET", f"{self._routing_url}/{profile}/route/v1/driving/{coords}",
+            params={"overview": "false", "steps": "true"},
+        )
+        return parse_route(data)

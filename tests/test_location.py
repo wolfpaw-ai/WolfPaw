@@ -55,6 +55,58 @@ def test_repr_is_coarse():
 def test_prompt_hint_only_with_location(shared):
     prompt = build_system_prompt(
         soul=None, user_profile=DEFAULT_PROFILE, agent_role="role",
-        channel="voice", location_shared=shared,
+        channel="voice", location=_parse(_raw()) if shared else None,
     )
     assert ("nearby_places" in prompt) is shared
+
+
+def test_prompt_says_how_the_user_is_moving_and_never_the_coordinates():
+    here = _parse(_raw(heading_deg=90, heading_source="course", speed_mps=1.4))
+    prompt = build_system_prompt(
+        soul=None, user_profile=DEFAULT_PROFILE, agent_role="role", location=here,
+    )
+    assert "(moving east)" in prompt and "`locate`" in prompt
+    assert "30.2672" not in prompt
+
+
+def test_movement_in_words():
+    from wolfpaw.places import movement
+
+    assert movement(_parse(_raw(heading_deg=90, heading_source="course", speed_mps=1.4))) == "moving east"
+    assert movement(_parse(_raw(heading_deg=270, heading_source="compass"))) == "phone pointing west"
+    assert movement(_parse(_raw(heading_deg=90, heading_source="course", speed_mps=0))) == "direction unknown"
+    assert movement(_parse(_raw())) == "direction unknown"
+
+
+def test_place_line():
+    from wolfpaw.places import place_line
+
+    data = {"address": {"house_number": "600", "road": "Congress Ave",
+                        "neighbourhood": "Downtown", "city": "Austin", "state": "Texas"}}
+    assert place_line(data) == "near 600 Congress Ave, Downtown, Austin"
+    assert place_line({"name": "Zilker Park", "address": {"city": "Austin"}}) == "near Zilker Park, Austin"
+    assert place_line({}) is None
+
+
+def test_prompt_names_the_place_when_known():
+    import dataclasses
+
+    here = dataclasses.replace(_parse(_raw()), place="near Main St, Austin")
+    prompt = build_system_prompt(
+        soul=None, user_profile=DEFAULT_PROFILE, agent_role="role", location=here,
+    )
+    assert "shared its location: near Main St, Austin (direction unknown)" in prompt
+
+
+async def test_describe_location_is_best_effort():
+    from wolfpaw.places import describe_location, set_provider
+
+    class Bad:
+        async def reverse(self, lat, lon):
+            raise RuntimeError("down")
+
+    try:
+        set_provider(Bad())
+        assert (await describe_location(_parse(_raw()))).place is None
+    finally:
+        set_provider(None)

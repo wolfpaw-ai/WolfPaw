@@ -81,8 +81,10 @@ Set in `.env`:
   can sign in" below.
 - `WOLFPAW_PLACES_PROVIDER` — map lookups for voice devices that share their
   location. `osm` (default) needs no key and sends the user's coordinates to
-  OpenStreetMap's public servers; `none` turns it off. `WOLFPAW_OVERPASS_URL`
-  and `WOLFPAW_NOMINATIM_URL` point at other servers, for example if the busy
+  OpenStreetMap's public servers (including a routing server for walking,
+  biking and driving directions); `none` turns it off.
+  `WOLFPAW_OVERPASS_URL`, `WOLFPAW_NOMINATIM_URL` and `WOLFPAW_ROUTING_URL`
+  point at other servers, for example if the busy
   public Overpass server is failing. Nominatim's usage policy asks for an
   identifying `WOLFPAW_PLACES_USER_AGENT`.
 - `WOLFPAW_E2B_API_KEY` (plus `WOLFPAW_SANDBOX_BACKEND=e2b`) — managed

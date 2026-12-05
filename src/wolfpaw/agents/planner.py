@@ -388,6 +388,7 @@ class PlannerAgent:
             role_with_context = role_with_context + "\n\n" + context_block
         system = await build_for_agent(
             user_id=ctx.user_id, agent_role=role_with_context,
+            location=ctx.location,
         )
 
         messages = [{"role": m.role, "content": m.content} for m in past]

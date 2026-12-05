@@ -42,6 +42,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from wolfpaw.location import DeviceLocation
 from wolfpaw.memory.db import acquire
 from wolfpaw.persona import user_profile as up
 from wolfpaw.persona.soul import Soul, get_soul
@@ -85,23 +86,39 @@ _CHANNEL_HINTS: dict[str, str] = {
 }
 
 
-_LOCATION_HINT = (
-    "# The user shared their location\n\n"
-    "Their device sent where they are with this message, but you only see it"
-    " through the location tools. For anything that depends on where they are"
-    " (weather, local news, opening hours, \"my area\", \"near me\"), call"
-    " `reverse_geocode` first to learn the town, then use that place name in"
-    " `web_search` or other tools. For questions about"
-    " what is around them or in front of them, use `nearby_places`; for"
-    " \"where am I?\" or to save a spot, use `reverse_geocode`. Take scale"
-    " from their words: something that stretches for miles needs a large"
-    " `radius_m`. Name the best match or two with a rough distance. For"
-    " something the map data doesn't hold, such as whether a building is"
-    " condos or apartments, search the web with its address and say where the"
-    " answer came from. If the tool says it can't tell which way they are"
-    " facing, say so and ask. Never read coordinates aloud, and don't claim"
-    " to see anything."
-)
+def _location_hint(location: DeviceLocation) -> str:
+    from wolfpaw.places import movement
+
+    where = f": {location.place}" if location.place else ""
+    where += f" ({movement(location)})"
+    return (
+        "# Where the user is\n\n"
+        f"Their device shared its location{where}. It is more"
+        " reliable than the home address in their profile. The location tools"
+        " read the exact coordinates themselves, so you don't need them; never"
+        " read coordinates aloud. For anything that depends on where they are"
+        " but isn't about what's nearby (weather, local news, opening hours),"
+        " use the town above in `web_search`; if no town is given, call"
+        " `locate` with no input first.\n\n"
+        "- `nearby_places`: what is around them, what something ahead of them"
+        " is, or the nearest X (give `query`, and `direction: any` unless they"
+        " say it is in front of them).\n"
+        "- `locate`: their address, or where a named place is from here"
+        " (distance and compass direction).\n"
+        "- `route`: how to walk, bike or drive to a place. Pass a name, or the"
+        " lat/lon from an earlier tool result.\n\n"
+        "These are quick questions: use the tools and answer, don't ask where"
+        " they are. Give directions the way a person would, with compass"
+        " directions and street names. Say left, right or ahead only when you"
+        " know which way they face (they are moving, or have pointed the"
+        " phone). Don't mention that you can't tell which way they face unless"
+        " the question depends on it, such as \"what's that in front of me?\"."
+        " Give the first step and the next, not a long list. Take scale from their words: something"
+        " that stretches for miles needs a large `radius_m`. For what the map"
+        " doesn't hold, such as whether a building is condos or offices, search"
+        " the web with its address and say where the answer came from. Don't"
+        " claim to see anything."
+    )
 
 
 def channel_hint(channel: str | None) -> str:
@@ -203,7 +220,7 @@ def build_system_prompt(
     agent_role: str,
     now: datetime | None = None,
     channel: str | None = None,
-    location_shared: bool = False,
+    location: DeviceLocation | None = None,
 ) -> str:
     """Pure assembly — no I/O. Useful for tests + for the runtime helper.
 
@@ -219,15 +236,15 @@ def build_system_prompt(
     hint = channel_hint(channel)
     if hint:
         parts.append(hint)
-    if location_shared:
-        parts.append(_LOCATION_HINT)
+    if location is not None:
+        parts.append(_location_hint(location))
     parts.append(f"# Your role\n\n{agent_role.strip()}")
     return "\n\n---\n\n".join(parts)
 
 
 async def build_for_agent(
     *, user_id: UUID, agent_role: str, channel: str | None = None,
-    location_shared: bool = False,
+    location: DeviceLocation | None = None,
 ) -> str:
     """Runtime helper used by every agent's call path. Falls back to a
     bare agent_role on Soul / DB load failures so the call still goes
@@ -245,5 +262,5 @@ async def build_for_agent(
     return build_system_prompt(
         soul=soul, user_profile=profile, agent_role=agent_role,
         now=datetime.now(timezone.utc), channel=channel,
-        location_shared=location_shared,
+        location=location,
     )

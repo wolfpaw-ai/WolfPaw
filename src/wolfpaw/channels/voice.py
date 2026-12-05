@@ -414,6 +414,13 @@ async def _run_turn(
         if event == "ask_user":
             await _emit_question(conn, data)
             return
+        # A device that asked for the activity stream gets every event, as the
+        # web app does.
+        if "activity" in conn.capabilities:
+            await conn.send({
+                "type": "activity", "in_reply_to": utterance_id,
+                "event": event, "text": str(data)[:500],
+            })
         # Any other event means the agent is working; say so once.
         if not progress_sent:
             progress_sent = True

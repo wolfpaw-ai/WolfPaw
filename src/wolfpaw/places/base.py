@@ -41,3 +41,18 @@ class PlacesProvider(Protocol):
 
     async def reverse(self, lat: float, lon: float) -> dict[str, Any]:
         """The address at a point."""
+
+    async def search_near(
+        self, lat: float, lon: float, radius_m: int, terms: list[str],
+    ) -> list[Feature]:
+        """Named features within `radius_m` whose name, amenity, shop, cuisine,
+        tourism or leisure tag matches any of `terms` (regex-safe words)."""
+
+    async def search(self, query: str, near: Point, limit: int = 3) -> list[dict[str, Any]]:
+        """Places and addresses matching free text, preferring ones near
+        `near`. Each has `lat`, `lon`, `name`, `display_name`, `address`."""
+
+    async def route(self, origin: Point, destination: Point, mode: str) -> dict[str, Any]:
+        """A route for `mode` ("walk", "bike" or "drive"): `distance_m`,
+        `duration_s` and `steps` of `{type, modifier, name, distance_m,
+        bearing_after}`."""
