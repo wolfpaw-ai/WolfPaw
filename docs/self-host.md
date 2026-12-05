@@ -237,8 +237,8 @@ docker run --rm -v wolfpaw_workspace:/data -v "$PWD":/backup alpine \
 
 ```bash
 git pull
-docker compose build
-docker compose up -d
+docker compose up -d --build
+docker compose restart web   # nginx otherwise keeps the old app address (502)
 ```
 
 The `migrate` service runs again on `up` — applies any new migration
